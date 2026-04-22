@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>WeatherNow Dashboard</title>
+
+  <!-- jQuery CDN -->
+  <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+
+  <style>
+    body {
+      font-family: Arial;
+      background: #eef3f8;
+      padding: 20px;
+      text-align: center;
+    }
+
+    h1 {
+      color: #2E75B6;
+    }
+
+    .search input {
+      padding: 10px;
+      width: 220px;
+    }
+
+    button {
+      padding: 10px;
+      margin-left: 5px;
+      background: #2E75B6;
+      color: white;
+      border: none;
+      border-radius: 5px;
+      cursor: pointer;
+    }
+
+    button:hover {
+      background: #1F4E79;
+    }
+
+    .card {
+      background: white;
+      padding: 20px;
+      border-radius: 10px;
+      margin: 15px auto;
+      width: 300px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    }
+
+    #forecast {
+      display: flex;
+      justify-content: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    #error {
+      color: red;
+      font-weight: bold;
+    }
+
+    /* Skeleton Loading */
+    @keyframes shimmer {
+      0% { background-position: -200% 0; }
+      100% { background-position: 200% 0; }
+    }
+
+    .skeleton {
+      background: linear-gradient(90deg,#e0e0e0 25%,#f5f5f5 50%,#e0e0e0 75%);
+      background-size: 200% 100%;
+      animation: shimmer 1.5s infinite;
+      color: transparent;
+    }
+  </style>
+</head>
+
+<body>
+
+<h1>🌤 WeatherNow Dashboard</h1>
+
+<div class="search">
+  <input type="text" id="searchInput" placeholder="Enter city...">
+  <button id="searchBtn">Search</button>
+</div>
+
+<p id="error"></p>
+
+<div id="current" class="card skeleton">
+  <h2 id="city">Loading...</h2>
+  <p id="temp">--</p>
+  <p id="desc">--</p>
+  <p id="time">--</p>
+</div>
+
+<div id="forecast"></div>
+
+<script>
+/* =========================
+   WEATHER CODE LOOKUP
+========================= */
+const weatherMap = {
+  0: "Clear ☀️",
+  1: "Mainly Clear 🌤",
+  2: "Cloudy ☁️",
+  3: "Overcast ☁️",
+  61: "Rain 🌧",
+  71: "Snow ❄️"
+};
+
+/* =========================
+   DEBOUNCE (500ms)
+========================= */
+let debounceTimer;
+document.getElementById("searchInput").addEventListener("input", () => {
+  clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(searchCity, 500);
+});
+
+document.getElementById("searchBtn").addEventListener("click", searchCity);
+
+/* =========================
+   MAIN SEARCH FUNCTION
+========================= */
+async function searchCity() {
+  const city = document.getElementById("searchInput").value.trim();
+
+  if (city.length < 2) {
+    document.getElementById("error").textContent = "Please enter at least 2 characters.";
+    return;
+  }
+
+  document.getElementById("error").textContent = "";
+  showSkeleton();
+
+  try {
+    /* GEO API */
+    const geoRes = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${city}`);
+    const geoData = await geoRes.json();
+
+    if (!geoData.results) {
+      document.getElementById("error").textContent = "City not found.";
+      return;
+    }
+
+    const { latitude, longitude, timezone, name } = geoData.results[0];
+
+    /* WEATHER API with timeout */
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10000);
+
+    const weatherRes = await fetch(
+      `https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current_weather=true&daily=temperature_2m_max,temperature_2m_min,weathercode`,
+      { signal: controller.signal }
+    );
+
+    clearTimeout(timeoutId);
+
+    if (!weatherRes.ok) throw new Error("Weather API error");
+
+    const weatherData = await weatherRes.json();
+
+    updateUI(name, weatherData, timezone);
+
+  } catch (err) {
+    document.getElementById("error").textContent = "Error: " + err.message;
+  }
+}
+
+/* =========================
+   UPDATE UI
+========================= */
+function updateUI(city, data, timezone) {
+  const current = data.current_weather;
+
+  document.getElementById("city").textContent = city;
+  document.getElementById("temp").textContent = `Temperature: ${current.temperature}°C`;
+  document.getElementById("desc").textContent =
+    weatherMap[current.weathercode] || "Unknown";
+
+  document.getElementById("current").classList.remove("skeleton");
+
+  /* FORECAST */
+  const forecast = document.getElementById("forecast");
+  forecast.innerHTML = "";
+
+  data.daily.temperature_2m_max.forEach((max, i) => {
+    const div = document.createElement("div");
+    div.className = "card";
+
+    div.innerHTML = `
+      <p>Day ${i+1}</p>
+      <p>${max}° / ${data.daily.temperature_2m_min[i]}°</p>
+    `;
+
+    forecast.appendChild(div);
+  });
+
+  /* jQuery AJAX — TIME */
+  $.getJSON(`https://worldtimeapi.org/api/timezone/${timezone}`)
+    .done(function (res) {
+      $("#time").text("Local Time: " + res.datetime);
+    })
+    .fail(function () {
+      $("#time").text("Local Time: " + new Date().toLocaleTimeString());
+    })
+    .always(function () {
+      console.log("Time API checked at:", new Date());
+    });
+}
+
+/* =========================
+   SKELETON
+========================= */
+function showSkeleton() {
+  document.getElementById("current").classList.add("skeleton");
+}
+</script>
+
+</body>
+</html>
